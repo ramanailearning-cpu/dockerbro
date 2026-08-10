@@ -232,7 +232,7 @@ def handle(req):
     m = req.get("method", "")
     rid = req.get("id")
     if m == "initialize":
-        return resp(rid, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "dockerbro", "version": "1.0.0"}})
+        return resp(rid, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "dockerbro", "version": "1.0.1"}})
     if m in ("initialized", "notifications/initialized"):
         return None
     if m == "tools/list":

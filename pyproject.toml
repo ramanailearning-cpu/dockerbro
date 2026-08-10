@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dockerbro"
-version = "1.0.0"
+version = "1.0.1"
 description = "DockerBro — a proper MCP-compliant Docker management server for AI editors (Zed, Claude, Cursor, VS Code)."
 readme = "README.md"
 requires-python = ">=3.9"
