@@ -1,8 +1,14 @@
 # DockerBro
 
-**DockerBro** is a **proper MCP-compliant** Docker management server. Speaks JSON-RPC 2.0 over stdin/stdout and communicates with the Docker daemon via `/var/run/docker.sock`.
+**DockerBro** is a **proper MCP-compliant** Docker management server. Speaks JSON-RPC 2.0 over stdin/stdout and talks to your local Docker daemon.
 
 Works with **Zed**, **Claude**, **Cursor**, **VS Code**, and any other MCP-compatible AI editor.
+
+Runs on **macOS**, **Linux**, and **Windows**.
+
+```bash
+pip install dockerbro
+```
 
 ---
 
@@ -60,78 +66,162 @@ Tool 'remove_container' is not pre-approved (blocked by server allow/deny config
 
 ---
 
-## Setup
+## Requirements
 
-### Option A: Run locally (recommended for Zed)
+- **Python 3.9+**
+- **Docker** installed and running
 
-1. **Install dependencies:**
-   ```bash
-   pip3 install docker
-   ```
+---
 
-2. **Make sure Docker is running** and `/var/run/docker.sock` is accessible.
+## Install
 
-3. **Test it works:**
-   ```bash
-   echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' | python3 docker_mcp_server.py
-   ```
+### Option A: From PyPI (recommended — all platforms)
 
-4. **Add to Zed** (see [Zed Configuration](#zed-configuration) below).
+| Platform | Command |
+|---|---|
+| macOS / Linux | `pip3 install dockerbro` |
+| Windows | `pip install dockerbro` |
+| Any (if `pip` isn't on PATH) | `python3 -m pip install dockerbro` |
 
-### Option B: Run in Docker container
+> **`command not found: pip`?** On macOS and many Linux distros, Python 3 installs it as `pip3`. On Windows it's usually `pip` or `py -m pip`. When in doubt, `python3 -m pip install dockerbro` works everywhere.
+
+This puts a `dockerbro` command on your PATH, so your editor config needs **no file paths at all**.
+
+Verify it works:
+
+```bash
+dockerbro --version 2>/dev/null; echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' | dockerbro
+```
+
+### Option B: Run from source
+
+```bash
+git clone https://github.com/ramanailearning-cpu/dockerbro.git
+cd dockerbro
+pip install -e .
+```
+
+### Option C: Run in a Docker container
+
+Build it:
 
 ```bash
 docker build -t dockerbro .
-docker run --rm -i \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  dockerbro
 ```
+
+Run it — the socket mount differs per platform:
+
+**macOS / Linux:**
+```bash
+docker run --rm -i -v /var/run/docker.sock:/var/run/docker.sock dockerbro
+```
+
+**Windows (PowerShell):**
+```powershell
+docker run --rm -i -v //./pipe/docker_engine://./pipe/docker_engine dockerbro
+```
+
+---
+
+## Connecting to the Docker daemon
+
+DockerBro auto-detects your daemon, so this usually needs zero configuration:
+
+| Platform | Default endpoint |
+|---|---|
+| Linux | `/var/run/docker.sock` |
+| macOS (Docker Desktop) | `/var/run/docker.sock`, or `~/.docker/run/docker.sock` on 4.13+ |
+| Windows | Named pipe `//./pipe/docker_engine` |
+
+To point at a different or remote daemon, set `DOCKER_HOST` in your config's `env` block:
+
+```json
+"env": { "DOCKER_HOST": "tcp://192.168.1.50:2375" }
+```
+
+> **macOS Docker Desktop note:** if you get a connection error, enable **Settings → Advanced → Allow the default Docker socket**, or set `DOCKER_HOST` to `unix:///Users/YOUR_NAME/.docker/run/docker.sock`.
 
 ---
 
 ## Zed Configuration
 
-Add this to `~/.config/zed/settings.json` inside the root object:
+Add this to your Zed settings file (`Cmd-Shift-P` → **Open Settings** on macOS, `Ctrl-Shift-P` on Linux/Windows):
 
 ```json
 "context_servers": {
   "dockerbro": {
-    "command": "python3",
-    "args": ["/Users/YOUR_USERNAME/Desktop/docker-mcp-server/docker_mcp_server.py"],
+    "command": "dockerbro",
     "env": {
-      "DOCKER_MCP_LOG": "/tmp/docker-mcp-server.log"
+      "DOCKER_MCP_LOG": "/tmp/dockerbro.log"
     }
   }
 }
 ```
 
-Optionally, restrict tools server-side by adding env vars:
+### Restricting tools server-side
+
+Optionally, add env vars to limit which tools are exposed:
 
 ```json
 "env": {
-  "DOCKER_MCP_LOG": "/tmp/docker-mcp-server.log",
+  "DOCKER_MCP_LOG": "/tmp/dockerbro.log",
   "DOCKER_MCP_DENY_TOOLS": "remove_container,remove_image,exec_container,docker_compose_down"
 }
 ```
 
-Replace `YOUR_USERNAME` with your macOS username.
+Reload Zed (`Cmd-Shift-P` on macOS / `Ctrl-Shift-P` on Linux or Windows → **Reload Window**). The agent will have 16 Docker tools available.
 
-Then reload Zed (`cmd-shift-p` > **Reload Window**). The agent will have 16 Docker tools available.
+> **Windows note:** If the `dockerbro` command isn't found by Zed, use the full path shown by `where dockerbro` in your terminal.
 
 ---
 
 ## Claude Desktop Configuration
 
-Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+### macOS
+
+Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "dockerbro": {
-      "command": "python3",
-      "args": ["/Users/YOUR_USERNAME/Desktop/docker-mcp-server/docker_mcp_server.py"],
+      "command": "dockerbro",
       "env": {
-        "DOCKER_MCP_LOG": "/tmp/docker-mcp-server.log"
+        "DOCKER_MCP_LOG": "/tmp/dockerbro.log"
+      }
+    }
+  }
+}
+```
+
+### Linux
+
+Edit `~/.config/Claude/claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "dockerbro": {
+      "command": "dockerbro",
+      "env": {
+        "DOCKER_MCP_LOG": "/tmp/dockerbro.log"
+      }
+    }
+  }
+}
+```
+
+### Windows
+
+Edit `%APPDATA%\Claude\claude_desktop_config.json` (paste the path into Explorer's address bar):
+
+```json
+{
+  "mcpServers": {
+    "dockerbro": {
+      "command": "dockerbro",
+      "env": {
+        "DOCKER_MCP_LOG": "C:\\Users\\YOU\\dockerbro.log"
       }
     }
   }
@@ -146,19 +236,19 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ```bash
 # Initialize
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' | python3 docker_mcp_server.py
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' | dockerbro
 
 # List tools
-echo '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | python3 docker_mcp_server.py
+echo '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | dockerbro
 
 # Call a tool
-echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_containers","arguments":{"all":true}}}' | python3 docker_mcp_server.py
+echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_containers","arguments":{"all":true}}}' | dockerbro
 ```
 
 ### Via MCP Inspector
 
 ```bash
-npx @modelcontextprotocol/inspector python3 docker_mcp_server.py
+npx @modelcontextprotocol/inspector dockerbro
 ```
 
 ---
@@ -166,14 +256,11 @@ npx @modelcontextprotocol/inspector python3 docker_mcp_server.py
 ## Architecture
 
 ```
-AI Editor (Zed/Claude/Cursor)
+AI Editor (Zed / Claude / Cursor / VS Code)
     |  (stdin/stdout: JSON-RPC 2.0)
     v
-docker_mcp_server.py
-    |  (Python docker SDK)
-    v
-/var/run/docker.sock
-    |
+dockerbro  (Python)
+    |  (Docker SDK)
     v
 Docker Daemon
 ```
