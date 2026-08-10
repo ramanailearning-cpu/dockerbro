@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Docker MCP Server — a proper MCP-compliant Docker management server.
+"""DockerBro — a proper MCP-compliant Docker management server.
 
 Speaks JSON-RPC 2.0 over stdin/stdout (MCP protocol).
 Communicates with the Docker daemon via /var/run/docker.sock.
 
 Usage (Zed context_servers config in settings.json):
-    "docker-mcp": {
+    "dockerbro": {
         "command": "python3",
         "args": ["/path/to/docker_mcp_server.py"]
     }
@@ -42,6 +42,51 @@ TOOLS = [
     {"name": "docker_compose_down", "description": "Stop and remove Docker Compose services.", "inputSchema": {"type": "object", "properties": {"project_dir": {"type": "string"}, "volumes": {"type": "boolean", "description": "Remove volumes too. Default: false"}}}},
     {"name": "docker_compose_logs", "description": "Get Docker Compose service logs.", "inputSchema": {"type": "object", "properties": {"project_dir": {"type": "string"}, "service": {"type": "string"}, "tail": {"type": "integer", "description": "Lines. Default: 50"}}}},
 ]
+
+# ---------- MCP annotations & pre-approval ----------
+# Tool classifications used to attach MCP spec annotations (hints that
+# spec-aware clients like Claude Code / Cursor use to auto-approve safe
+# tools without prompting).
+READ_ONLY_TOOLS = {
+    "list_containers", "inspect_container", "logs_container",
+    "list_images", "docker_compose_ps", "docker_compose_logs",
+}
+DESTRUCTIVE_TOOLS = {"remove_container", "remove_image", "docker_compose_down"}
+IDEMPOTENT_TOOLS = {
+    "start_container", "stop_container", "restart_container",
+    "pull_image", "run_container", "docker_compose_up", "docker_compose_down",
+}
+
+def _annotate(tools):
+    """Attach readOnlyHint / destructiveHint / idempotentHint annotations."""
+    out = []
+    for t in tools:
+        ann = {}
+        n = t["name"]
+        if n in READ_ONLY_TOOLS:    ann["readOnlyHint"] = True
+        if n in DESTRUCTIVE_TOOLS:   ann["destructiveHint"] = True
+        if n in IDEMPOTENT_TOOLS:    ann["idempotentHint"] = True
+        t2 = dict(t)
+        if ann: t2["annotations"] = ann
+        out.append(t2)
+    return out
+
+TOOLS = _annotate(TOOLS)
+
+# Server-side allow / deny lists (env vars).
+# DOCKER_MCP_ALLOW_TOOLS = comma-separated list; if set only these tools are
+#   exposed in tools/list and callable.  (allow wins over deny)
+# DOCKER_MCP_DENY_TOOLS  = comma-separated list; these tools are always
+#   blocked regardless of the allow list.  (deny has highest priority)
+# When both are unset, all tools are available.
+_ALLOW = {t.strip() for t in os.environ.get("DOCKER_MCP_ALLOW_TOOLS", ",").split(",") if t.strip()}
+_DENY  = {t.strip() for t in os.environ.get("DOCKER_MCP_DENY_TOOLS", ",").split(",") if t.strip()}
+
+def tool_enabled(name):
+    """Return True if *name* is callable by the current allow/deny config."""
+    if name in _DENY: return False
+    if _ALLOW:         return name in _ALLOW
+    return True
 
 # ---------- Tool implementations ----------
 
@@ -187,13 +232,15 @@ def handle(req):
     m = req.get("method", "")
     rid = req.get("id")
     if m == "initialize":
-        return resp(rid, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "docker-mcp-server", "version": "1.0.0"}})
+        return resp(rid, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "dockerbro", "version": "1.0.0"}})
     if m in ("initialized", "notifications/initialized"):
         return None
     if m == "tools/list":
-        return resp(rid, {"tools": TOOLS})
+        return resp(rid, {"tools": [t for t in TOOLS if tool_enabled(t["name"])]})
     if m == "tools/call":
         p = req.get("params", {}); name = p.get("name"); args = p.get("arguments", {})
+        if not tool_enabled(name):
+            return resp(rid, {"content": [{"type": "text", "text": f"Tool '{name}' is not pre-approved (blocked by server allow/deny config)."}], "isError": True})
         fn = DISPATCH.get(name)
         if not fn: return resp(rid, {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True})
         try: return resp(rid, {"content": [{"type": "text", "text": fn(args)}]})
@@ -207,7 +254,7 @@ def main():
     log_f = open(log_path, "a") if log_path else None
     def log(msg):
         if log_f: log_f.write(f"[{datetime.now(timezone.utc).isoformat()}] {msg}\n"); log_f.flush()
-    log("docker-mcp-server started")
+    log(f"dockerbro started  allow={sorted(_ALLOW) or '(all)'}  deny={sorted(_DENY) or '(none)'}")
     for line in sys.stdin:
         line = line.strip()
         if not line: continue

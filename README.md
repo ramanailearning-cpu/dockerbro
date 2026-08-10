@@ -1,6 +1,6 @@
-# Docker MCP Server
+# DockerBro
 
-A **proper MCP-compliant** Docker management server. Speaks JSON-RPC 2.0 over stdin/stdout and communicates with the Docker daemon via `/var/run/docker.sock`.
+**DockerBro** is a **proper MCP-compliant** Docker management server. Speaks JSON-RPC 2.0 over stdin/stdout and communicates with the Docker daemon via `/var/run/docker.sock`.
 
 Works with **Zed**, **Claude**, **Cursor**, **VS Code**, and any other MCP-compatible AI editor.
 
@@ -8,24 +8,55 @@ Works with **Zed**, **Claude**, **Cursor**, **VS Code**, and any other MCP-compa
 
 ## Features
 
-| Tool | What it does |
+| Tool | What it does | Safety |
+|---|---|---|
+| `list_containers` | List all containers with status, image, ports | Read-only |
+| `inspect_container` | Detailed container info (network, mounts, env) | Read-only |
+| `start_container` | Start a stopped container | Reversible |
+| `stop_container` | Stop a running container | Reversible |
+| `restart_container` | Restart a container | Reversible |
+| `remove_container` | Remove a container (with optional force) | ⚠️  Destructive |
+| `logs_container` | Get recent log output | Read-only |
+| `exec_container` | Run a command inside a running container | ⚠️  Destructive |
+| `list_images` | List local Docker images | Read-only |
+| `pull_image` | Pull an image from a registry | Reversible |
+| `run_container` | Run a new container with ports, env, etc. | Reversible |
+| `remove_image` | Remove a local image | ⚠️  Destructive |
+| `docker_compose_ps` | List Compose services | Read-only |
+| `docker_compose_up` | Start Compose services | Reversible |
+| `docker_compose_down` | Stop and remove Compose services | ⚠️  Destructive |
+| `docker_compose_logs` | Get Compose service logs | Read-only |
+
+---
+
+## Pre-approving tools
+
+Each tool is annotated with [MCP spec annotations](https://modelcontextprotocol.io/specification/2025-03-26/server/utilities/annotations) (`readOnlyHint`, `destructiveHint`, `idempotentHint`) so spec-aware clients (Claude Code, Cursor, etc.) can auto-approve read-only tools without prompting.
+
+You can also **restrict tools at the server level** via environment variables, enforced before anything reaches the client:
+
+| Env var | Effect |
 |---|---|
-| `list_containers` | List all containers with status, image, ports |
-| `inspect_container` | Detailed container info (network, mounts, env) |
-| `start_container` | Start a stopped container |
-| `stop_container` | Stop a running container |
-| `restart_container` | Restart a container |
-| `remove_container` | Remove a container (with optional force) |
-| `logs_container` | Get recent log output |
-| `exec_container` | Run a command inside a running container |
-| `list_images` | List local Docker images |
-| `pull_image` | Pull an image from a registry |
-| `run_container` | Run a new container with ports, env, etc. |
-| `remove_image` | Remove a local image |
-| `docker_compose_ps` | List Compose services |
-| `docker_compose_up` | Start Compose services |
-| `docker_compose_down` | Stop and remove Compose services |
-| `docker_compose_logs` | Get Compose service logs |
+| `DOCKER_MCP_ALLOW_TOOLS` | Comma-separated allowlist — only these tools are exposed and callable |
+| `DOCKER_MCP_DENY_TOOLS` | Comma-separated denylist — always blocked (deny wins over allow) |
+
+### Example: only safe read-only tools
+
+Pass the env var in your Zed config (add to the `env` object):
+
+```json
+"env": {
+  "DOCKER_MCP_ALLOW_TOOLS": "list_containers,inspect_container,logs_container,list_images,docker_compose_ps,docker_compose_logs"
+}
+```
+
+If a tool is not pre-approved, the server returns an error:
+
+```
+Tool 'remove_container' is not pre-approved (blocked by server allow/deny config).
+```
+
+> **Note:** Client-side approval (e.g. Zed's `agent.tool_permissions`) and server-side pre-approval are independent. The server-side list controls which tools are *visible and callable* at all; the client controls which of those require a confirmation prompt.
 
 ---
 
@@ -50,10 +81,10 @@ Works with **Zed**, **Claude**, **Cursor**, **VS Code**, and any other MCP-compa
 ### Option B: Run in Docker container
 
 ```bash
-docker build -t docker-mcp-server .
+docker build -t dockerbro .
 docker run --rm -i \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  docker-mcp-server
+  dockerbro
 ```
 
 ---
@@ -64,13 +95,22 @@ Add this to `~/.config/zed/settings.json` inside the root object:
 
 ```json
 "context_servers": {
-  "docker-mcp": {
+  "dockerbro": {
     "command": "python3",
     "args": ["/Users/YOUR_USERNAME/Desktop/docker-mcp-server/docker_mcp_server.py"],
     "env": {
       "DOCKER_MCP_LOG": "/tmp/docker-mcp-server.log"
     }
   }
+}
+```
+
+Optionally, restrict tools server-side by adding env vars:
+
+```json
+"env": {
+  "DOCKER_MCP_LOG": "/tmp/docker-mcp-server.log",
+  "DOCKER_MCP_DENY_TOOLS": "remove_container,remove_image,exec_container,docker_compose_down"
 }
 ```
 
@@ -87,7 +127,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 ```json
 {
   "mcpServers": {
-    "docker": {
+    "dockerbro": {
       "command": "python3",
       "args": ["/Users/YOUR_USERNAME/Desktop/docker-mcp-server/docker_mcp_server.py"],
       "env": {

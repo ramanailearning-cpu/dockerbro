@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dockerbro"
+version = "1.0.0"
+description = "DockerBro — a proper MCP-compliant Docker management server for AI editors (Zed, Claude, Cursor, VS Code)."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Ramanpreet Singh" }]
+keywords = ["docker", "mcp", "model-context-protocol", "containers", "ai-editor"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Systems Administration",
+]
+dependencies = ["docker>=7.0.0"]
+
+[project.scripts]
+dockerbro = "docker_mcp_server:main"
+
+[tool.setuptools]
+py-modules = ["docker_mcp_server"]
