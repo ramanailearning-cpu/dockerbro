@@ -7,3 +7,9 @@ dist/
 build/
 .venv/
 venv/
+.env
+.env.*
+*.pem
+*.key
+.pypirc
+
